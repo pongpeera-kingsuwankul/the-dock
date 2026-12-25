@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Dock</title>
+<style>
+  :root { --ink:#f6eed9; --dim:#cfc4a8; --panel: rgba(28,22,38,.72); --acc:#f2b84b; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#10131c; color:var(--ink); font: 16px/1.3 "Nunito", ui-rounded, system-ui, sans-serif; }
+  canvas#gl { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .panel { background: var(--panel); border: 3px solid rgba(20,12,28,.9); border-radius: 14px; box-shadow: 0 4px 0 rgba(0,0,0,.25); backdrop-filter: blur(4px); }
+  #muteBtn { position:fixed; top:16px; left:210px; width:52px; height:52px; font-size:24px; cursor:pointer; color:var(--ink); padding:0; z-index: 5; }
+  #clock { position:fixed; top:16px; left:16px; padding: 10px 16px; font-weight:800; font-size: 20px; }
+  #clock small { display:block; font-weight:600; font-size:14px; color:var(--dim); }
+  #join { position:fixed; top:16px; right:16px; padding: 12px; text-align:center; transition: all .4s; }
+  #join img { width: 150px; height:150px; image-rendering: pixelated; display:block; margin: 6px auto; border-radius: 8px; background:#fff; padding:6px; box-sizing: content-box; }
+  #join .code { font-size: 30px; font-weight: 900; letter-spacing: 6px; color: var(--acc); }
+  #join.small img { display:none; }
+  #join.small .code { font-size: 18px; letter-spacing: 3px; }
+  #join .who { font-size: 14px; color: var(--dim); max-width: 180px; }
+  #hint { position:fixed; bottom: 22px; left:50%; transform:translateX(-50%); padding: 10px 22px; font-size: 20px; font-weight:700; text-align:center; white-space:nowrap; }
+  #hint small { display:block; font-size: 14px; color: var(--dim); font-weight: 600; }
+  /* minigame */
+  #mini { position:fixed; right: 9vw; top: 50%; transform: translateY(-50%); display:none; gap: 10px; padding: 12px; }
+  #bar { position:relative; width: 64px; height: 62vh; background: linear-gradient(#2b5878, #173246); border-radius: 10px; border: 3px solid #120c1a; overflow:hidden; }
+  #zone { position:absolute; left:4px; right:4px; background: rgba(127, 230, 140, .55); border: 3px solid #b8ffb0; border-radius: 6px; box-sizing:border-box; }
+  #zone.out { background: rgba(127, 230, 140, .28); border-color: #6d9c69; }
+  #fishIcon { position:absolute; left: 50%; width: 52px; height: 26px; transform: translate(-50%, -50%); image-rendering: pixelated; }
+  #progBar, #tensBar { position:relative; width: 16px; height: 62vh; background:#120c1a; border-radius: 8px; overflow:hidden; }
+  #progBar div { position:absolute; bottom:0; left:0; right:0; background: linear-gradient(#ffe27a, #7fd49a); }
+  #tensBar div { position:absolute; bottom:0; left:0; right:0; background: linear-gradient(#ff6b5b, #f2b84b 50%, #7fd49a); }
+  .vlabel { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; color: var(--dim); text-align:center; }
+  /* catch card */
+  #card { position:fixed; left:50%; top: 44%; transform: translate(-50%,-50%) scale(.9); padding: 22px 34px; text-align:center; display:none; min-width: 320px; }
+  #card.on { display:block; animation: pop .35s ease-out forwards; }
+  @keyframes pop { 0% { transform: translate(-50%,-50%) scale(.6); opacity:0 } 70% { transform: translate(-50%,-50%) scale(1.06); opacity:1 } 100% { transform: translate(-50%,-50%) scale(1); } }
+  #card canvas { width: 256px; height: 128px; image-rendering: pixelated; }
+  #card h2 { margin: 4px 0; font-size: 30px; }
+  #card .new { color: #ffe27a; font-weight: 900; letter-spacing: 2px; }
+  #card p { color: var(--dim); margin: 6px 0 0; max-width: 360px; }
+  /* book */
+  #book { position:fixed; inset: 6vh 8vw; display:none; padding: 20px 26px; overflow:auto; background: rgba(46, 34, 30, .95); border-color: #1a100c; }
+  #book.on, #club.on { display:block; }
+  #book, #club { z-index: 10; scrollbar-width: thin; scrollbar-color: rgba(255,226,170,.35) transparent; }
+  #book::-webkit-scrollbar, #club::-webkit-scrollbar { width: 10px; }
+  #book::-webkit-scrollbar-track, #club::-webkit-scrollbar-track { background: transparent; margin: 14px 0; }
+  #book::-webkit-scrollbar-thumb, #club::-webkit-scrollbar-thumb { background: rgba(255,226,170,.3); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  #book::-webkit-scrollbar-thumb:hover, #club::-webkit-scrollbar-thumb:hover { background-color: rgba(255,226,170,.5); }
+  /* while a panel is open, tuck the on-screen labels away so nothing overlaps it */
+  #clock, #muteBtn, #nowPlaying, #join, #hint, #kbd, #radioCap, #volPop, #mini { transition: opacity .3s; }
+  body.panel-open #clock, body.panel-open #muteBtn, body.panel-open #nowPlaying, body.panel-open #join, body.panel-open #hint, body.panel-open #kbd, body.panel-open #radioCap { opacity: 0 !important; pointer-events: none; }
+  #club { position:fixed; inset: 6vh 8vw; display:none; padding: 20px 26px; overflow:auto; background: rgba(30, 38, 52, .96); }
+  #club h2 { margin: 0 0 4px; } #club h3 { color: var(--acc); margin: 16px 0 6px; }
+  #club .cols { display:grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  #club .feed { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+  #club small { color: var(--dim); float: right; }
+  #clock .coins { display:block; color: var(--acc); font-size: 18px; margin-top: 4px; }
+  #fade { position:fixed; inset:0; background:#0b0d14; opacity:0; pointer-events:none; transition: opacity .65s; z-index: 20; }
+  #fade.on { opacity: 1; }
+  #discover { position:fixed; left:50%; top: 11%; transform: translate(-50%,-50%); padding: 18px 34px; text-align:center; font-size: 34px; font-weight: 900; color: #ffe27a; opacity: 0; pointer-events:none; z-index: 15; }
+  #discover small { display:block; font-size: 15px; color: var(--dim); font-weight: 700; margin: 4px 0; }
+  #discover.on { animation: disc 6s ease-out forwards; }
+  @keyframes disc { 0% { opacity:0; transform: translate(-50%,-50%) scale(.7); } 8% { opacity:1; transform: translate(-50%,-50%) scale(1.05); } 85% { opacity:1; transform: translate(-50%,-50%) scale(1); } 100% { opacity:0; } }
+  .bookScene { grid-column: 1 / -1; margin: 18px 0 2px; color: var(--acc); }
+  .bookScene span { color: var(--dim); font-size: 14px; font-weight: 600; margin-left: 8px; }
+  .bookScene.locked { color: #8a8478; }
+  #coinPop { position:fixed; top: 96px; left: 70px; color: var(--acc); font-weight: 900; font-size: 26px; opacity: 0; pointer-events:none; text-shadow: 0 2px 0 #1a1020; }
+  #coinPop.on { animation: coinUp 1.6s ease-out; }
+  @keyframes coinUp { 0% { opacity:0; transform: translateY(20px) scale(.8); } 15% { opacity:1; transform: translateY(0) scale(1.15); } 80% { opacity:1; } 100% { opacity:0; transform: translateY(-24px); } }
+  #clock .coins em { display:block; font-style: normal; font-size: 13px; color: var(--dim); font-weight: 600; }
+  #book h2 { margin: 0 0 4px; }
+  #grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+  .entry { background: rgba(255,240,210,.08); border-radius: 10px; padding: 10px; text-align:center; border: 2px solid rgba(0,0,0,.3); }
+  .entry canvas { width: 128px; height: 64px; image-rendering: pixelated; }
+  .entry.unk canvas { filter: brightness(0) opacity(.45); }
+  .entry b { display:block; }
+  .entry span { font-size: 12px; color: var(--dim); }
+  #intro { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background: radial-gradient(ellipse at center, rgba(16,12,24,.35), rgba(16,12,24,.85)); z-index: 30; transition: opacity 1.1s ease; }
+  #intro.done { pointer-events:none; }
+  #playBtn { margin-top: 38px; font: 800 26px/1 "Nunito", ui-rounded, system-ui, sans-serif; color: #2a1c05; background: #f2b84b; border: 4px solid #1a1020; border-radius: 16px; padding: 16px 40px; cursor: pointer; box-shadow: 0 5px 0 #1a1020; animation: introIn 1.4s .9s ease-out both; }
+  #playBtn:hover { background: #ffc95e; transform: translateY(-2px); }
+  #playBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #1a1020; }
+  #intro .t { font-size: 96px; font-weight: 900; letter-spacing: 4px; color: #ffe6a8; text-shadow: 0 5px 0 #1a1020, 0 0 40px rgba(255,200,120,.35); animation: introIn 1.4s ease-out both; }
+  #intro .s { font-size: 22px; color: var(--dim); margin-top: 6px; letter-spacing: 3px; animation: introIn 1.4s .5s ease-out both; }
+  #intro.done { opacity: 0; }
+  @keyframes introIn { from { opacity:0; transform: translateY(14px) scale(.96); } to { opacity:1; transform: none; } }
+  #nowPlaying { position:fixed; top: 20px; left: 276px; padding: 9px 14px; font-size: 15px; font-weight: 700; color: var(--acc); display:none; }
+  #volPop { position:fixed; top: 84px; left: 210px; padding: 8px 14px; display:flex; align-items:center; gap: 10px; font-weight: 800; opacity:0; transition: opacity .3s; pointer-events:none; z-index: 7; }
+  #volPop.on { opacity: 1; }
+  #volPop .bar { width: 140px; height: 10px; background:#120c1a; border-radius: 5px; overflow:hidden; }
+  #volPop .bar div { height:100%; background: linear-gradient(90deg, #7fd49a, #f2b84b); }
+  #radioCap { position:fixed; left: 18px; top: 136px; max-width: 30vw; padding: 12px 16px; font-size: 16px; line-height: 1.4; opacity: 0; transform: translateY(-10px); transition: all .4s; pointer-events:none; }
+  #radioCap b { color: var(--acc); display:block; font-size: 13px; letter-spacing: 1px; margin-bottom: 2px; }
+  #radioCap.on { opacity: 1; transform: none; }
+  #toast { position:fixed; top: 18%; left:50%; transform: translateX(-50%); padding: 8px 18px; font-weight:700; display:none; }
+  #kbd { position:fixed; bottom: 18px; left: 18px; font-size: 12px; color: var(--dim); text-align:left; padding: 8px 12px; max-width: 24vw; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<button id="muteBtn" class="panel" title="Mute (M)">🔊</button>
+<div id="clock" class="panel">17:00<small>Day 1 · Winter · Clear</small></div>
+<div id="join" class="panel"><div>Scan with your phone</div><img id="qr" alt="QR code"><div class="code" id="code">····</div><div class="who" id="who">or open the link and type the code</div></div>
+<div id="hint" class="panel">Waiting for an angler…<small>Scan the code with your phone to use it as the rod</small></div>
+<div id="mini" class="panel">
+  <div class="vlabel">tension</div><div id="tensBar"><div></div></div>
+  <div id="bar"><div id="zone"></div><canvas id="fishIcon" width="32" height="16"></canvas></div>
+  <div id="progBar"><div></div></div><div class="vlabel">reeled in</div>
+</div>
+<div id="card" class="panel"><div class="new" id="cardNew">NEW!</div><canvas id="cardCan" width="32" height="16"></canvas><h2 id="cardName"></h2><div id="cardInfo"></div><p id="cardDesc"></p><p id="cardCreel" style="color:var(--acc);font-weight:700"></p></div>
+<div id="book" class="panel"><h2 id="bookTitle">📖 Fish Book</h2><div id="bookSub" style="color:var(--dim)"></div><div id="grid"></div></div>
+<div id="club" class="panel"><h2>👥 Dock Club</h2><div style="color:var(--dim)">What your friends have been catching. Turn sharing off in the phone settings to play privately.</div><div id="clubBody"></div></div>
+<div id="toast" class="panel"></div>
+<div id="coinPop"></div>
+<div id="fade"></div>
+<div id="discover" class="panel"></div>
+<div id="kbd" class="panel">No phone? Space: aim &amp; cast / hook / lift · ←→ aim · S: sell fish · B: book · F: friends · T: travel · R: radio · +/−: volume · M: mute</div>
+<div id="intro"><div class="t">The Dock</div><div class="s">a cozy fishing game</div><button id="playBtn">▶ Play now</button></div>
+<div id="nowPlaying" class="panel"></div>
+<div id="radioCap" class="panel"></div>
+<div id="volPop" class="panel"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
